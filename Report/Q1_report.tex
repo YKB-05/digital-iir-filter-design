@@ -1,0 +1,349 @@
+\documentclass[11pt, a4paper]{article}
+
+\usepackage[a4paper, margin=2.5cm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{listings}
+\definecolor{codebackground}{HTML}{E8F1F5}
+\lstset{basicstyle=\footnotesize\ttfamily,backgroundcolor=\color{codebackground},
+    columns=fullflexible,keepspaces=true,showstringspaces=false,
+    xleftmargin=5pt,xrightmargin=5pt,framexleftmargin=5pt,framexrightmargin=5pt,
+    aboveskip=3pt,belowskip=4pt}
+\usepackage{hyperref}
+
+\begin{document}
+
+\begin{center}
+
+    {\LARGE \textbf{Digital Signal Processing}} \\[0.3cm]
+    \textbf{Topic:} Midterm 1, Questions 1 and 2 -- Butterworth and Chebyshev Filters \\[0.4cm]
+    \textbf{Date:} November 24, 2026
+
+\end{center}
+
+\vspace{0.3cm}
+
+\section{Question 1 -- Butterworth Filter Design}
+
+\subsection{(a) Analog Butterworth Transfer Function}
+
+I use a normalized Butterworth prototype with $N=11$ and $\Omega_c=1$ rad/s. Its squared magnitude is $|H_a(j\Omega)|^2=1/(1+\Omega^{22})$. Writing $H_a(s)=1/D(s)$ and using $D(-j\Omega)=D(j\Omega)^*$ gives
+\begin{equation}
+    D(s)D(-s)=1+(-1)^{11}s^{22}=1-s^{22}.
+\end{equation}
+Setting this product to zero gives $s^{22}=1$. The 22 roots have unit magnitude and are spaced by $2\pi/22$ in angle. In \texttt{Q1.m}, I generate them as
+\begin{equation}
+    s_k=\exp\!\left(j\frac{2\pi k}{22}\right),
+    \qquad k=0,\ldots,21.
+\end{equation}
+I keep the 11 roots with $\operatorname{Re}(p)<0$ to obtain a stable analog filter. I expand $D(s)=\prod_{p}(s-p)$ with \texttt{poly} and use \texttt{real} to remove imaginary roundoff. With $D(s)=\sum_{k=0}^{11}d_k s^{11-k}$, the coefficients are
+\begin{align*}
+    (d_0,\ldots,d_5) &\approx (1,\ 7.02667418,\ 24.68707504,\ 57.02026720,\ 
+        95.93700245,\ 123.24352042),\\
+    d_{11-k}&=d_k,\qquad k=0,\ldots,5.
+\end{align*}
+The numerator is $1$, and $D(0)=1$ gives unity DC gain.
+
+\noindent{\small\texttt{Q1.m}, lines 4--14\par}
+\begin{lstlisting}
+N = 11;
+k = 0:(2*N - 1);
+theta = 2*pi*k / (2*N);
+s_all = exp(1j * theta);
+
+% Select the left-half-plane poles
+poles_lhp = s_all(real(s_all) < 0);
+
+% Build the numerator and denominator of Ha(s)
+num_a = 1;
+den_a = real(poly(poles_lhp));
+\end{lstlisting}
+
+\clearpage
+\subsection{(b) Roots of \texorpdfstring{$D(s)D(-s)=0$}{D(s)D(-s)=0}}
+
+Figure~\ref{fig:roots} shows all 22 roots on the unit circle. The blue crosses mark the stable poles of $H_a(s)$. The red circles mark their reflections across the imaginary axis, which are the roots of $D(-s)$.
+
+\noindent{\small\texttt{Q1.m}, lines 26--34\par}
+\begin{lstlisting}
+roots_rhp = s_all(real(s_all) > 0);
+
+% Plot both sets in the complex s-plane
+figure;
+plot(real(poles_lhp), imag(poles_lhp), 'bx', ...
+    'MarkerSize', 9, 'LineWidth', 1.5);
+hold on;
+plot(real(roots_rhp), imag(roots_rhp), 'ro', ...
+    'MarkerSize', 7, 'LineWidth', 1.5);
+\end{lstlisting}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[height=7.4cm]{fig/q1_roots.pdf}
+    \caption{MATLAB plot of the 11 roots of $D(s)$ and the 11 roots of $D(-s)$.}
+    \label{fig:roots}
+\end{figure}
+
+\subsection{(c) Bilinear Transformation of the Pole Factors}
+
+Let $q=z^{-1}$. For the substitution $s=(1-q)/(1+q)$, each analog pole contributes
+\begin{equation}
+    s-p=\frac{(1-p)-(1+p)q}{1+q},
+    \qquad
+    H(z)=\frac{(1+q)^{11}}
+        {\displaystyle\prod_{p}\big[(1-p)-(1+p)q\big]}.
+\end{equation}
+For each pole, I use \texttt{conv} to multiply the numerator by the factor with coefficients $[1,1]$ and the denominator by the factor with coefficients $[1-p,-(1+p)]$. I then divide both polynomials by the constant coefficient of the denominator. The resulting coefficient vectors run from $q^0$ to $q^{11}$.
+
+\noindent{\small\texttt{Q1.m}, lines 49--56\par}
+\begin{lstlisting}
+num_z = num_a;
+den_z = 1;
+
+% Transform each pole factor and multiply the polynomials
+for p = poles_lhp
+    num_z = conv(num_z, [1, 1]);
+    den_z = conv(den_z, [1 - p, -(1 + p)]);
+end
+\end{lstlisting}
+
+\clearpage
+\subsection{(d) Generic MATLAB Implementation}
+
+The function \texttt{bilinear\_generic} takes analog numerator and denominator coefficient vectors in descending powers of $s$. Let $M$ be the larger polynomial degree. Multiplying both transformed polynomials by $(1+q)^M$ clears the substitution denominators. An analog term $c_k s^k$ contributes
+\begin{equation}
+    c_k(1-q)^k(1+q)^{M-k}
+\end{equation}
+to the corresponding digital polynomial. The function uses \texttt{conv} to precompute the powers of $1-q$ and $1+q$, then builds each term and adds it to the numerator and denominator using the corresponding analog coefficients. Leading zeros align input polynomials of different degrees. The function normalizes both outputs by the denominator constant when it is nonzero. Appendix~\ref{app:matlab} lists the implementation.
+
+\noindent{\small\texttt{bilinear\_generic.m}, lines 28--34\par}
+\begin{lstlisting}
+for k = 0:M
+    term = conv(minus_power{k + 1}, plus_power{M - k + 1});
+    index = M - k + 1;
+
+    num_z = num_z + num_a(index) * term;
+    den_z = den_z + den_a(index) * term;
+end
+\end{lstlisting}
+
+\subsection{(e) Digital Transfer Function from the Generic Program}
+
+I pass the analog coefficients from part (a) to \texttt{bilinear\_generic} and obtain
+\begin{equation}
+    H(z)=\frac{b_0(1+z^{-1})^{11}}{1+a_2z^{-2}+a_4z^{-4}
+        +a_6z^{-6}+a_8z^{-8}+a_{10}z^{-10}},
+\end{equation}
+where $b_0\approx 0.00161857062847$. The numerator expands to $b_k=b_0\binom{11}{k}$ for $k=0,\ldots,11$. The nonconstant denominator coefficients are
+\begin{align*}
+    (a_2,a_4,a_6)&\approx (1.47929355818,\ 0.70131220741,\ 0.12621323535),\\
+    (a_8,a_{10})&\approx (0.00789837626,\ 0.00011526992).
+\end{align*}
+The conjugate analog pairs lie on the unit circle and map to imaginary digital pole pairs, so each pair contributes only even powers of $q$. The analog pole $p=-1$ maps to $z=0$. Hence the odd powers in the computed denominator are at roundoff level. Multiplying the numerator and denominator by $z^{11}$ gives a degree-11 denominator in $z$ that includes the pole at the origin.
+
+MATLAB reports a maximum absolute coefficient difference of $0$ for the numerator and $2.442\times10^{-15}$ for the denominator between parts (c) and (e). The two methods agree to floating-point precision.
+
+\noindent{\small\texttt{Q1.m}, lines 75, 85--86\par}
+\begin{lstlisting}
+[num_z_generic, den_z_generic] = bilinear_generic(num_a, den_a);
+num_diff = max(abs(num_z - num_z_generic));
+den_diff = max(abs(den_z - den_z_generic));
+\end{lstlisting}
+
+\clearpage
+
+\subsection{(f) Squared Magnitude Response}
+
+I evaluate the numerator and denominator from part (e) at $q=e^{-j\omega}$ for 2001 equally spaced frequencies between $0$ and $\pi$. I divide the two polynomial values at each frequency and plot $|H(e^{j\omega})|^2$ against $\omega/\pi$.
+
+\noindent{\small\texttt{Q1.m}, lines 101--107\par}
+\begin{lstlisting}
+for k = 0:N
+    numerator = numerator + num_z_generic(k + 1) * q.^k;
+    denominator = denominator + den_z_generic(k + 1) * q.^k;
+end
+
+% Divide at each frequency and plot the squared magnitude
+H = numerator ./ denominator;
+\end{lstlisting}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.61\textwidth]{fig/q1_response.pdf}
+    \caption{Squared magnitude of the digital Butterworth response computed in MATLAB.}
+    \label{fig:response}
+\end{figure}
+
+On the unit circle, the substitution gives $s=j\tan(\omega/2)$. Thus the analog squared magnitude predicts the digital response
+\begin{equation}
+    |H(e^{j\omega})|^2=\frac{1}{1+\tan^{22}(\omega/2)},\qquad
+    0\leq\omega<\pi.
+\end{equation}
+This expression gives unity at DC and half power at $\omega_c=\pi/2$ ($\omega_c/\pi=0.5$), where $\Omega=1$ maps under the bilinear transformation. The response decreases monotonically and goes to zero at Nyquist, consistent with Figure~\ref{fig:response}. The numerator has an 11-fold zero at $z=-1$, which gives the Nyquist null.
+
+\subsection{(g) Filter Type}
+
+I multiply $Y(z)=H(z)X(z)$ by the denominator from part (e) and take the inverse $z$-transform. This gives
+\begin{equation*}
+    y[n]=\underbrace{\sum_{k=0}^{11}b_k x[n-k]}_{\text{input terms}}
+    \underbrace{-a_2y[n-2]-a_4y[n-4]-\cdots-a_{10}y[n-10]}_{\text{feedback from past outputs}}.
+\end{equation*}
+For example, the denominator term $a_2z^{-2}$ gives $-a_2y[n-2]$ on the right-hand side. The past outputs can keep contributing after the input terms from a single impulse have ended. For this filter the impulse response continues indefinitely, so it is an \textbf{IIR filter}.
+
+\clearpage
+\section{Question 2 -- Chebyshev Filter Design}
+\subsection{(a) Analog Chebyshev Transfer Function}
+I use a normalized ninth-order Type I prototype with $\Omega_p=1$ rad/s. I use the specified ripple factor $\varepsilon=0.5$. The squared magnitude is
+\begin{equation}
+ |H_a(j\Omega)|^2=\frac{1}{1+\varepsilon^2 T_9^2(x)},\qquad x=\Omega/\Omega_p,\qquad
+ T_9(\cos\theta)=\cos(9\theta).
+\end{equation}
+Following Chapter 5A, I write $x=\Omega/\Omega_p=\cos\theta$. In the passband $0\le x\le1$, so $T_9(x)=\cos(9\theta)$ oscillates between $-1$ and $1$. At a zero of $T_9$, the squared gain reaches one. At $T_9=\pm1$, it reaches its minimum, including at the band edge $x=1$. For $\varepsilon=0.5$ these two levels give
+\begin{equation}
+ |H_a|_{\min}^2=\frac{1}{1+\varepsilon^2}=\frac{1}{1.25}=0.8,
+ \qquad |H_a|_{\max}^2=1.
+\end{equation}
+I convert the ratio of these squared gains to dB to express the passband ripple:
+\begin{equation}
+ R_p=10\log_{10}\frac{|H_a|_{\max}^2}{|H_a|_{\min}^2}
+ =10\log_{10}(1+\varepsilon^2)\approx0.9691\ \mathrm{dB}.
+\end{equation}
+If a design specifies $R_p$, solving this equation gives $\varepsilon=\sqrt{10^{R_p/10}-1}$.
+
+To find the poles, I set $s=j\cos u$. The denominator product vanishes when $\cos(9u)=\pm j/\varepsilon$. For the stable branch I write $u=\theta_k-j\mu$, with $\mu>0$. Expanding the cosine gives
+\[
+ \cos(9\theta_k)\cosh(9\mu)+j\sin(9\theta_k)\sinh(9\mu)=\pm j/\varepsilon.
+\]
+From the real part, $\cos(9\theta_k)=0$, so the angles start at $\pi/18$ and advance by $\pi/9$ across the interval $(0,\pi)$. At these angles $|\sin(9\theta_k)|=1$, so the imaginary part gives $\sinh(9\mu)=1/\varepsilon$. Substituting into $p_k=j\cos(\theta_k-j\mu)$ gives the pole formula I use in MATLAB.
+\begin{align*}
+ \theta_k&=\left(k+\tfrac{1}{2}\right)\frac{\pi}{9},\qquad \mu=\operatorname{asinh}(1/\varepsilon)/9,\\
+ p_k&=-\sinh(\mu)\sin\theta_k+j\cosh(\mu)\cos\theta_k,\qquad k=0,\ldots,8.
+\end{align*}
+Since $T_9(0)=0$, the filter has unity DC gain. I use \texttt{poly} to form the monic pole polynomial and divide it by its constant coefficient to get $D(0)=1$. The resulting coefficients are listed in Table~\ref{tab:q2}.
+
+\noindent{\small\texttt{Q2.m}, lines 4--12\par}
+\begin{lstlisting}
+k = 0:N-1;
+theta = (k + 0.5) * (pi/N);
+mu = asinh(1/ripple)/N;
+poles_lhp = -sinh(mu)*sin(theta) + 1j*cosh(mu)*cos(theta);
+
+% For odd N the DC gain is one, so D(0) must equal one.
+num_a = 1;
+den_a = real(poly(poles_lhp));
+den_a = den_a / den_a(end);
+\end{lstlisting}
+
+\clearpage
+\subsection{(b) Roots of the Denominator Product}
+Each pole $p_k$ of $H_a$ supplies a root of $D(s)$, and $-p_k$ is a root of $D(-s)$. The sine and cosine in the pole formula place the 18 roots on an ellipse with horizontal semiaxis $\sinh\mu$ and vertical semiaxis $\cosh\mu$. Only the nine roots in the left half-plane enter the stable analog denominator.
+\noindent{\small\texttt{Q2.m}, lines 18--23\par}
+\begin{lstlisting}
+roots_rhp = -poles_lhp;
+figure;
+plot(real(poles_lhp), imag(poles_lhp), 'bx', 'MarkerSize', 9);
+hold on;
+plot(real(roots_rhp), imag(roots_rhp), 'ro', 'MarkerSize', 7);
+axis equal;
+\end{lstlisting}
+
+\begin{figure}[H]
+\centering
+\includegraphics[height=8cm]{fig/q2_roots.pdf}
+\caption{Roots of the Chebyshev denominator product for $N=9$ and $\varepsilon=0.5$.}
+\end{figure}
+
+\subsection{(c) Bilinear Transformation by Pole Factors}
+Let $q=z^{-1}$ and write $D(s)=d_0\prod_{k=1}^{9}(s-p_k)$. Substitution of $s=(1-q)/(1+q)$ gives
+\begin{equation}
+ H(z)=\frac{(1+q)^9/d_0}{\prod_{k=1}^{9}[(1-p_k)-(1+p_k)q]}.
+\end{equation}
+Here $d_0$ is the coefficient of $s^9$. I use the same pole-factor loop as in Q1 and start the numerator at $1/d_0$ to account for the leading coefficient of the analog denominator. I multiply the factors using \texttt{conv} and divide both coefficient vectors by the denominator constant. All nine zeros lie at $z=-1$.
+
+\noindent{\small\texttt{Q2.m}, lines 31--39\par}
+\begin{lstlisting}
+num_z = num_a / den_a(1);
+den_z = 1;
+for p = poles_lhp
+    num_z = conv(num_z, [1, 1]);
+    den_z = conv(den_z, [1-p, -(1+p)]);
+end
+den_z = real(den_z);
+num_z = num_z / den_z(1);
+den_z = den_z / den_z(1);
+\end{lstlisting}
+
+\clearpage
+\subsection{(d) Digital Transfer Function from the Q1 Program}
+I reuse the \texttt{bilinear\_generic} function from Q1 to apply the substitution to the expanded analog polynomial. I compare its output with part (c) before using it to evaluate the frequency response. The coefficients in Table~\ref{tab:q2} specify both transfer functions.
+\begin{equation}
+ H_a(s)=\frac{1}{\sum_{k=0}^{9}d_k s^{9-k}},\qquad
+ H(z)=\frac{\sum_{k=0}^{9}b_k z^{-k}}{\sum_{k=0}^{9}a_k z^{-k}}.
+\end{equation}
+\noindent{\small\texttt{Q2.m}, lines 42, 47--48\par}
+\begin{lstlisting}
+[b, a] = bilinear_generic(num_a, den_a);
+fprintf('Maximum numerator difference: %.3e\n', max(abs(b-num_z)));
+fprintf('Maximum denominator difference: %.3e\n', max(abs(a-den_z)));
+\end{lstlisting}
+
+MATLAB reports a maximum absolute coefficient difference of $2.776\times10^{-17}$ for the numerator and $5.329\times10^{-15}$ for the denominator. The two methods agree to floating-point precision.
+
+\begin{table}[H]
+\centering
+\caption{Analog and digital Chebyshev coefficients, rounded for display.}
+\label{tab:q2}
+\begin{tabular}{rrrr}
+\toprule
+$k$ & $d_k$ & $b_k$ & $a_k$ \\
+\midrule
+0 & 128.0000000 & 0.000694619 & 1.000000000 \\
+1 & 118.7450567 & 0.006251567 & -2.808995792 \\
+2 & 343.0796425 & 0.025006270 & 5.800671899 \\
+3 & 243.8558302 & 0.058347963 & -8.333302272 \\
+4 & 306.4441705 & 0.087521945 & 9.376366880 \\
+5 & 155.9834356 & 0.087521945 & -8.241810978 \\
+6 & 101.6276438 & 0.058347963 & 5.674373527 \\
+7 & 31.7514997 & 0.025006270 & -2.965267377 \\
+8 & 9.1516665 & 0.006251567 & 1.087672599 \\
+9 & 1.0000000 & 0.000694619 & -0.234063758 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\clearpage
+\subsection{(e) Squared Magnitude Response}
+For Chebyshev, I evaluate $H(z)$ at $z=e^{j\omega}$ and square its magnitude. The Q1 Butterworth formula already gives the squared magnitude. I plot both on the same 2001-point grid against $\omega/\pi$.
+\noindent{\small\texttt{Q2.m}, lines 55--70\par}
+\lstinputlisting[firstline=55,lastline=70]{../Q2.m}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\textwidth]{fig/q2_response.pdf}
+\caption{Digital squared magnitudes for the Chebyshev filter and the Q1 Butterworth filter on a common frequency axis.}
+\label{fig:q2-response}
+\end{figure}
+
+\subsection{(f) Comparison with the Butterworth Filter}
+I plotted the two responses on the same frequency axis in Figure~\ref{fig:q2-response}. Both filters have unity gain at DC and a zero at Nyquist. The Butterworth response decreases monotonically. With $\varepsilon=0.5$, the Chebyshev squared magnitude oscillates between $1/(1+0.5^2)=0.8$ and $1$ in the passband. At $\omega=\pi/2$, I obtain $0.5$ for Butterworth and $0.8$ for Chebyshev. This frequency is the half-power point for Butterworth and the passband edge for Chebyshev.
+
+Just beyond the edge, the Chebyshev response falls more sharply. At $\omega=0.6\pi$, its squared magnitude is $4.15\times10^{-6}$, compared with $0.0008858$ for the Butterworth filter. Thus the ninth-order Chebyshev design gives greater attenuation at this frequency, at the cost of passband ripple. Near Nyquist, the Butterworth numerator has an eleventh-order zero and the Chebyshev numerator has a ninth-order zero, so the local comparison near the passband edge does not extend to every stopband frequency.
+
+\clearpage
+\appendix
+\section{Generic MATLAB Function}
+\label{app:matlab}
+
+{\small
+\lstinputlisting{../bilinear_generic.m}
+}
+
+\end{document}
